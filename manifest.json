@@ -1,6 +1,6 @@
 {
   "package_name": "sky-toolkit",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "game_edition": 3,
   "mod_name": "Sky Toolkit",
   "description": "A tool mod for Sky: native-style mod settings page.",
