@@ -6,10 +6,11 @@ if [ -d /c/msys64/ucrt64/bin ]; then
   export PATH="/c/msys64/ucrt64/bin:$PATH"
 fi
 
-# Override these in CI or when using an SDK installed elsewhere.
-HTMODLOADER_INCLUDE="${HTMODLOADER_INCLUDE:-D:/lvlc/code/HTModLoader/include}"
-IMGUI_INCLUDE="${IMGUI_INCLUDE:-D:/lvlc/code/that_sky_coord/mod/libraries/htmodloader/includes/imgui-1.92.2b}"
-HTMODLOADER_LIB_DIR="${HTMODLOADER_LIB_DIR:-D:/lvlc/code/that_sky_coord/mod/libraries/htmodloader/lib}"
+# Override these when linking against an SDK installed elsewhere.
+SDK_DIR="${HTMODLOADER_SDK_DIR:-libraries/htmodloader}"
+HTMODLOADER_INCLUDE="${HTMODLOADER_INCLUDE:-$SDK_DIR/include}"
+IMGUI_INCLUDE="${IMGUI_INCLUDE:-$SDK_DIR/include/imgui}"
+HTMODLOADER_LIB_DIR="${HTMODLOADER_LIB_DIR:-$SDK_DIR/lib}"
 BUILD_DIR="${BUILD_DIR:-dist}"
 
 CXXFLAGS=(-O2 -std=c++17 -ffunction-sections -fdata-sections -static -s -Wall -Wno-unused-function -Wno-unused-variable)

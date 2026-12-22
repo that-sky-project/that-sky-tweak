@@ -40,13 +40,14 @@
 
 ## 构建
 
-在具备 Bash、MinGW-w64 UCRT64 工具链及 HTModLoader SDK 的环境中，从项目根目录运行：
+在具备 Bash 和 MinGW-w64 UCRT64 工具链的环境中，从项目根目录运行：
 
 ```bash
 bash build.sh
 ```
 
-默认 SDK 路径适用于本项目开发环境。其他环境可通过 `HTMODLOADER_INCLUDE`、`IMGUI_INCLUDE` 和 `HTMODLOADER_LIB_DIR` 环境变量指定头文件与库目录。GitHub Actions 会从 [that-sky-project/that-mod-loader](https://github.com/that-sky-project/that-mod-loader) 的 Releases 下载 HTML SDK，并自动构建；推送 `v*` 标签时还会创建 GitHub Release，并附上包含清单、README 和 DLL 的安装包。
+HTModLoader SDK（头文件与导入库）已放在 `libraries/htmodloader/`，无需额外配置。如需使用其他位置的 SDK，可通过 `HTMODLOADER_SDK_DIR` 或 `HTMODLOADER_INCLUDE`、`IMGUI_INCLUDE`、`HTMODLOADER_LIB_DIR` 环境变量指定。GitHub Actions 会在 Windows runner 上安装 MSYS2 UCRT64 工具链并自动构建；推送 `v*` 标签时还会创建 GitHub Release，并附上包含清单、README 和 DLL 的安装包。
+
 
 构建产物为 `dist/sky-toolkit.dll`。
 

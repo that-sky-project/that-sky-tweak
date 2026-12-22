@@ -28,38 +28,9 @@ jobs:
           update: true
           install: mingw-w64-ucrt-x86_64-gcc
 
-      - name: Download the HTModLoader SDK
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $sdkDir = Join-Path $env:RUNNER_TEMP 'html-sdk'
-          New-Item -ItemType Directory -Path $sdkDir -Force | Out-Null
-          gh release download --repo that-sky-project/that-mod-loader --pattern '*SDK*.zip' --dir $sdkDir
-          $archives = @(Get-ChildItem $sdkDir -Filter '*.zip' -File)
-          if ($archives.Count -ne 1) { throw "Expected one HTML SDK archive, found $($archives.Count)." }
-          Expand-Archive -Path $archives[0].FullName -DestinationPath $sdkDir -Force
-          $header = Get-ChildItem $sdkDir -Filter 'htmod.h' -File -Recurse | Select-Object -First 1
-          $imgui = Get-ChildItem $sdkDir -Filter 'imgui.h' -File -Recurse | Select-Object -First 1
-          $library = Get-ChildItem $sdkDir -Filter 'htmodloader.lib' -File -Recurse | Select-Object -First 1
-          if (-not $header) { throw 'The SDK archive does not contain htmodloader/htmod.h.' }
-          if (-not $imgui) { throw 'The SDK archive does not contain imgui.h.' }
-          if (-not $library) { throw 'The SDK archive does not contain htmodloader.lib.' }
-          $apiRoot = $header.Directory.Parent.FullName
-          if (-not (Test-Path (Join-Path $apiRoot 'htmodloader\htmodloader.h'))) {
-            throw 'Could not locate htmodloader/htmodloader.h beside htmod.h.'
-          }
-          "HTMODLOADER_INCLUDE=$apiRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "IMGUI_INCLUDE=$($imgui.Directory.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "HTMODLOADER_LIB_DIR=$($library.Directory.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
       - name: Build DLL
         shell: msys2 {0}
-        run: |
-          export HTMODLOADER_INCLUDE="$(cygpath -u "$HTMODLOADER_INCLUDE")"
-          export IMGUI_INCLUDE="$(cygpath -u "$IMGUI_INCLUDE")"
-          export HTMODLOADER_LIB_DIR="$(cygpath -u "$HTMODLOADER_LIB_DIR")"
-          bash build.sh
+        run: bash build.sh
 
       - name: Package release
         if: startsWith(github.ref, 'refs/tags/v')
