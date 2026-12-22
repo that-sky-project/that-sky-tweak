@@ -1,0 +1,16 @@
+{
+  "package_name": "sky-toolkit",
+  "version": "0.1.0",
+  "game_edition": 3,
+  "mod_name": "Sky Toolkit",
+  "description": "A tool mod for Sky: native-style mod settings page.",
+  "main": "sky-toolkit.dll",
+  "dependencies": {},
+  "keywords": [
+    "tool",
+    "settings"
+  ],
+  "author": "local",
+  "license": "MIT",
+  "website": ""
+}
