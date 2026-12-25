@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdarg.h>
 #include "toolkit.h"
+#include "carry_step.h"
 #include "nativepage.h"
 #include "htmodloader/htmod.h"
 #include "htmodloader/htmodloader.h"
@@ -86,6 +87,7 @@ static bool g_hookControl = false, g_hookAudio = false, g_hookGraphics = false, 
 static bool g_hookGraphicsClose = false;
 static bool g_hookTimelineUpdate = false;
 static bool g_hookSnapToCam = false;
+static bool g_hookCarryUpdate = false;
 
 // SnapToCam event runtime (level camera sequences such as the login fly-in):
 //   update tick 0x140ad2e50 (vtable 0x141f2b510 slot +0x40), object layout:
@@ -357,6 +359,35 @@ static void * __fastcall Hook_HintButtonBuild(void *rcx, void *rdx, void *r8, ui
   return ((PFN_HintButtonBuild)g_fnHintButtonBuild.origin)(rcx, rdx, r8, r9, a5, a6, a7, a8, a9, a10, a11, a12);
 }
 
+// Sky PC 0.35.6.433304: the local carrier and rider set DisableStep in
+// separate branches of the relationship update. Keep native input handling.
+static constexpr uintptr_t kCarryUpdateRva = 0x17e64d0;
+static constexpr uintptr_t kCarrierBranchRva = 0x17e65fe;
+static const HTAsmSig sig_CarrierBranch = {
+  "4C 8B B6 A0 02 00 00 48 85 FF 0F 95 C1 4D 85 F6 0F 94 C2 08 CA 75 30 "
+  "48 8B 48 20 83 B9 68 34 00 00 07 75 07 31 D2 E8 ? ? ? ? "
+  "48 8B 86 60 01 00 00 48 85 C0 0F 84 BB 00 00 00 C6 80 E1 16 00 00 01",
+  HT_SCAN_DIRECT, 0
+};
+static HTAsmFunction g_fnCarryUpdate = { "CarryUpdate", nullptr, nullptr, nullptr };
+using PFN_CarryUpdate = void (__fastcall *)(unsigned char *, void *, unsigned char);
+
+static void __fastcall Hook_CarryUpdate(unsigned char *rel, void *ctx, unsigned char local) {
+  auto original = (PFN_CarryUpdate)g_fnCarryUpdate.origin;
+  if (!local || !g_opts.allowCarryLegStretch || !rel) {
+    original(rel, ctx, local);
+    return;
+  }
+
+  const auto before = CarryStep::snapshot(rel);
+  original(rel, ctx, local);
+  if (before.canRestore && g_opts.allowCarryLegStretch && CarryStep::restore(rel, before)) {
+    static LONG logged = 0;
+    if (InterlockedCompareExchange(&logged, 1, 0) == 0)
+      ToolkitLog("CarryStep: restored native step for local carrier (first hit)");
+  }
+}
+
 void ToolkitLog(const char *fmt, ...) {
   char path[MAX_PATH];
   HTGetGameExeFolder(path, sizeof(path));
@@ -563,6 +594,26 @@ bool InstallGameHooks() {
         ToolkitLog("hooked HintButton::Build at %p", g_fnHintButtonBuild.fn);
       }
     }
+    // Do not use these object offsets on a different build.
+    static constexpr unsigned char carryHeader[] = {
+      0x55, 0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x81, 0xec, 0xf8, 0x01, 0x00, 0x00
+    };
+    auto target = reinterpret_cast<void *>(g_base + kCarryUpdateRva);
+    if (HTSigScan(&sig_CarrierBranch) != reinterpret_cast<void *>(g_base + kCarrierBranchRva) ||
+        std::memcmp(target, carryHeader, sizeof(carryHeader)) != 0) {
+      ToolkitLog("CarryStep: unsupported relationship update; hook skipped");
+    } else {
+      g_fnCarryUpdate.fn = target;
+      g_fnCarryUpdate.detour = (void *)Hook_CarryUpdate;
+      if (HTAsmHookCreate(g_hModule, &g_fnCarryUpdate) != HT_SUCCESS || !g_fnCarryUpdate.origin) {
+        ToolkitLog("CarryStep: hook creation failed");
+      } else if (HTAsmHookEnable(g_hModule, target) != HT_SUCCESS) {
+        ToolkitLog("CarryStep: hook enable failed");
+      } else {
+        g_hookCarryUpdate = true;
+        ToolkitLog("CarryStep: hooked CarryUpdate, enabled=%d", (int)g_opts.allowCarryLegStretch);
+      }
+    }
   }
   return g_hookControl || g_hookAudio || g_hookGraphics;
 }
@@ -590,5 +641,7 @@ void RemoveGameHooks() {
   g_hookFadeTick = false;
   if (g_hookHintButtonBuild && g_fnHintButtonBuild.fn) HTAsmHookDisable(g_hModule, g_fnHintButtonBuild.fn);
   g_hookHintButtonBuild = false;
+  if (g_hookCarryUpdate && g_fnCarryUpdate.fn) HTAsmHookDisable(g_hModule, g_fnCarryUpdate.fn);
+  g_hookCarryUpdate = false;
   RemoveUtilMenuHook();
 }

@@ -281,6 +281,14 @@ Result BuildPage(void *menu, bool firstFrame) {
       SaveOptions();
       ToolkitLog("SkyToolkitSettings: alwaysShowAllButtons=%d", allButtons);
     }
+    const bool carryLeg = f.toggle("ToolkitAllowCarryLegStretch",
+                                   english ? "Carry Step (Test Only: Twitching)" : "背背/公主抱时允许拉腿（仅测试，会抽搐）",
+                                   g_opts.allowCarryLegStretch);
+    if (carryLeg != g_opts.allowCarryLegStretch) {
+      g_opts.allowCarryLegStretch = carryLeg;
+      SaveOptions();
+      ToolkitLog("SkyToolkitSettings: allowCarryLegStretch=%d", carryLeg);
+    }
     language = f.toggle("ToolkitEnglish", english ? "Use English / 使用英文" : "使用英文 / English", english);
     const bool openClicked = f.buttonRow("5A7C1E2D3B4F69A1",
                                          english ? "Hide Settings Buttons" : "精简设置页按钮");

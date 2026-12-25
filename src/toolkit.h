@@ -53,6 +53,7 @@ struct ToolkitOptions {
   bool autoSkipPlus; // skip all cutscene/镜头 timelines (kAutoSkipAllTimelines tweak)
   bool disableLevelFade; // hide the black/white screen fade played when changing levels
   bool alwaysShowAllButtons; // show every simultaneous world interaction button as a full icon
+  bool allowCarryLegStretch; // Native Step Mode for the local player carrying a friend.
 };
 extern ToolkitOptions g_opts;
 void LoadOptions();

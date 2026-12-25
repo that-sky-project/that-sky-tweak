@@ -10,7 +10,7 @@
 #include "htmodloader/htmod.h"
 #include "htmodloader/htmodloader.h"
 
-ToolkitOptions g_opts = { true, true, 0.94f, 0, 0, false, false, false };
+ToolkitOptions g_opts = { true, true, 0.94f, 0, 0, false, false, false, false };
 
 static bool g_modSettingsOpen = false;
 static int g_activeTab = 0;
@@ -81,6 +81,10 @@ void LoadOptions() {
   bool allButtons = g_opts.alwaysShowAllButtons;
   if (HTOptionGetCustom(g_hModule, "sky-toolkit:alwaysShowAllButtons", HTOptionType_Bool, &allButtons, NULL) == HT_SUCCESS)
     g_opts.alwaysShowAllButtons = allButtons;
+
+  bool carryLeg = g_opts.allowCarryLegStretch;
+  if (HTOptionGetCustom(g_hModule, "sky-toolkit:allowCarryLegStretch", HTOptionType_Bool, &carryLeg, NULL) == HT_SUCCESS)
+    g_opts.allowCarryLegStretch = carryLeg;
 }
 
 void SaveOptions() {
@@ -95,6 +99,7 @@ void SaveOptions() {
   HTOptionSetCustom(g_hModule, "sky-toolkit:autoSkipPlus", HTOptionType_Bool, &g_opts.autoSkipPlus);
   HTOptionSetCustom(g_hModule, "sky-toolkit:disableLevelFade", HTOptionType_Bool, &g_opts.disableLevelFade);
   HTOptionSetCustom(g_hModule, "sky-toolkit:alwaysShowAllButtons", HTOptionType_Bool, &g_opts.alwaysShowAllButtons);
+  HTOptionSetCustom(g_hModule, "sky-toolkit:allowCarryLegStretch", HTOptionType_Bool, &g_opts.allowCarryLegStretch);
 }
 
 // ---------------------------------------------------------------------------
