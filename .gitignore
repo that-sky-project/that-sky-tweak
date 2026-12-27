@@ -1,2 +1,6 @@
-# Build intermediates
-/dist/*.o
+# Build outputs and local SDK (download HTModLoader separately)
+/dist/
+/libraries/
+
+# Machine-specific post-build step
+/deploy.local.ps1

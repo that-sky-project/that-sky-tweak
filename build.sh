@@ -18,9 +18,15 @@ INCLUDES=(-Isrc -I"$HTMODLOADER_INCLUDE" -I"$IMGUI_INCLUDE")
 LDFLAGS=(-Wl,--gc-sections,-O2,--as-needed -L"$HTMODLOADER_LIB_DIR" -lhtmodloader)
 
 mkdir -p "$BUILD_DIR"
-for source in mod hooks utilmenu nativepage ui; do
+for source in mod hooks utilmenu nativepage ui friend_stars friend_panel; do
   g++ "${CXXFLAGS[@]}" "${INCLUDES[@]}" -c "src/$source.cpp" -o "$BUILD_DIR/$source.o"
 done
 g++ "${CXXFLAGS[@]}" "$BUILD_DIR/mod.o" "$BUILD_DIR/hooks.o" "$BUILD_DIR/utilmenu.o" "$BUILD_DIR/nativepage.o" "$BUILD_DIR/ui.o" \
+  "$BUILD_DIR/friend_stars.o" "$BUILD_DIR/friend_panel.o" \
   -shared -o "$BUILD_DIR/sky-toolkit.dll" "${LDFLAGS[@]}"
 echo "OK -> $BUILD_DIR/sky-toolkit.dll"
+
+# Optional local post-build hook. Keep machine-specific paths out of releases.
+if [[ -z "${CI:-}" && -f deploy.local.ps1 ]]; then
+  pwsh -NoProfile -NonInteractive -File ./deploy.local.ps1 "$BUILD_DIR/sky-toolkit.dll"
+fi

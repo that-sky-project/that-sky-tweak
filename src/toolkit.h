@@ -54,6 +54,7 @@ struct ToolkitOptions {
   bool disableLevelFade; // hide the black/white screen fade played when changing levels
   bool alwaysShowAllButtons; // show every simultaneous world interaction button as a full icon
   bool allowCarryLegStretch; // Native Step Mode for the local player carrying a friend.
+  bool betterFriendConstellation; // Optional third view in the friend constellation.
 };
 extern ToolkitOptions g_opts;
 void LoadOptions();

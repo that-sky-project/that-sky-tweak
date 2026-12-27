@@ -2,6 +2,7 @@
 // Mod settings live in the native Tgui page opened from the system menu; the
 // old F7/imGui popup has been removed.
 #include "toolkit.h"
+#include "friend_stars.h"
 #include "htmodloader/htmod.h"
 #include "htmodloader/htmodloader.h"
 
@@ -16,6 +17,7 @@ __declspec(dllexport) HTStatus HTMLAPI HTModOnInit(void *reserved) {
 
   LoadOptions();
   InstallGameHooks();
+  stars::install();
   return HT_SUCCESS;
 }
 
@@ -26,6 +28,7 @@ __declspec(dllexport) HTStatus HTMLAPI HTModOnEnable(void *reserved) {
 
 __declspec(dllexport) HTStatus HTMLAPI HTModOnDeinit(void *reserved) {
   (void)reserved;
+  stars::remove();
   RemoveGameHooks();
   return HT_SUCCESS;
 }

@@ -46,7 +46,11 @@ using Property = void *(void *, const void *);
 struct Frame {
   alignas(16) Arena arena{};
   alignas(16) unsigned char commands[0x20]{};
-  alignas(32) unsigned char builder[0x12d0]{};
+  alignas(32) unsigned char storage[0x12d0]{};
+  unsigned char *builder = storage;
+  Frame() = default;
+  // Borrow the native menu's builder without allocating/submitting a new view.
+  explicit Frame(void *external) : builder(static_cast<unsigned char *>(external)) {}
   char pfx[8]{};
 
   bool begin(void *menu, const char *viewName, const char *prefix) {
@@ -92,12 +96,17 @@ struct Frame {
     id(name);
     game<void(void *)>(0x18db50)(builder);
   }
-  void *node(uintptr_t factory, const char *name, uintptr_t prototype, uintptr_t style = 0) {
+  void *nodeWithBase(uintptr_t factory, const char *name, void *base, Styles &styles,
+                     const char *part = nullptr) {
     alignas(16) unsigned char init[0x50]{};
-    Styles styles(style);
     id(name);
-    void *base = prototype ? game<void *()>(prototype)() : nullptr;
+    if (part) game<void *(void *, const char *)>(0x18ce00)(init, part);
     return game<CreateNode>(factory)(builder, init, base, &styles);
+  }
+  void *node(uintptr_t factory, const char *name, uintptr_t prototype, uintptr_t style = 0) {
+    Styles styles(style);
+    void *base = prototype ? game<void *()>(prototype)() : nullptr;
+    return nodeWithBase(factory, name, base, styles);
   }
   bool closeButton(const char *name) {
     // Native settings close widget: the first argument captures a bool by reference.
@@ -125,23 +134,36 @@ struct Frame {
   // Native "navigation button row" (same widget as Graphics > experimental
   // features entry): label + chevron/background, clickable area. Returns true
   // when the row was clicked this frame.
-  bool buttonRow(const char *rootId, const char *label) {
+  bool buttonRow(const char *rootId, const char *label, uintptr_t icon = 0, float width = 0,
+                 bool enabled = true) {
     int baseNodes = read<int>(builder, 0x12b8);
     int baseDepth = read<int>(builder, 0x12bc);
     id(rootId);
     Scope sc{};
     game<Scope *(Scope *, void *)>(0x18d420)(&sc, builder);
     const Text caption(label);
-    unsigned char style[0x18]{};
+    alignas(16) unsigned char style[0x18]{};
+    if (icon) game<void(void *, void *)>(0x1575b10)(reinterpret_cast<void *>(g_base + icon), style);
     using Fn_ButtonRow = void *(__fastcall)(Scope *, const Text *, void *, float,
                                             void *, void *, void *, void *);
     void *row = game<Fn_ButtonRow>(0x7b30b0)(&sc, &caption, style, 1.0f, nullptr, nullptr, nullptr, nullptr);
     bool clicked = false;
     if (row) {
-      Points mt{8.0f, 1}, mb{0.0f, 1};
+      if (width > 0) {
+        Points w{width}, h{46};
+        game<Property>(0x18dd40)(row, &w);
+        game<Property>(0x18e020)(row, &h);
+      }
+      Points mt{width > 0 ? 4.0f : 8.0f, 1}, mb{0.0f, 1};
       game<Property>(0x2a5bc0)(row, &mt); // MarginTop
       game<Property>(0x2a5900)(row, &mb); // MarginBottom
-      clicked = game<bool(void *, int)>(0x753cb0)(builder, 0) != 0;
+      if (!enabled) {
+        const uint8_t disabled = 0;
+        const float opacity = 0.48f;
+        game<Property>(0x5f3da0)(row, &disabled);
+        game<Property>(0x306120)(row, &opacity);
+      }
+      clicked = enabled && game<bool(void *, int)>(0x753cb0)(builder, 0);
     }
     // The row widget leaves three container nodes on the node stack and one
     // path entry; restore the builder to its previous state.
@@ -192,6 +214,407 @@ bool escapePressed(bool firstFrame) {
   return pressed;
 }
 } // namespace
+
+bool BeginStack(void *builder, const char *id, float width, bool horizontal, int crossAlign) {
+  Frame f(builder);
+  auto *node = static_cast<unsigned char *>(f.node(horizontal ? 0x195850 : 0x1a5660, id, 0));
+  if (!node) return false;
+  // Set LayoutDir on a fresh unstyled node, not on the parent menu.
+  if (horizontal && !read<void *>(node,0x28)) {
+    node[0x108] = 1;
+    node[0x34] |= 4;
+  }
+  Points w{width};
+  game<Property>(0x18dd40)(node, &w);
+  const uint8_t align = crossAlign ? 1 : 0;
+  game<Property>(0x2f7970)(node, &align);
+  return true;
+}
+bool BeginPanel(void *builder, const char *id, float right, float top, float width,
+                float heightPercent) {
+  Frame f(builder);
+  // EmoteMenu (519cc7): use its common side-sheet prototype. It defines
+  // BackgroundColor and BackgroundAlpha separately; override geometry only.
+  auto *node = static_cast<unsigned char *>(f.node(0x2dc590, id, 0x2f6300));
+  if (!node) return false;
+  // PosType=1 selects absolute screen-anchored layout; Right/Top are points.
+  reinterpret_cast<void *(__fastcall *)(void *)>(g_base + 0x2f5d90)(node);
+  const Points r{right}, t{top}, w{width}, h{heightPercent, 8};
+  game<Property>(0x300840)(node, &r);
+  game<Property>(0x300b10)(node, &t);
+  game<Property>(0x18dd40)(node, &w);
+  game<Property>(0x18e020)(node, &h);
+  const Points margin[4]{};
+  game<Property>(0x2f6900)(node, margin);
+  return true;
+}
+bool BeginAbsStack(void *builder, const char *id, float right, float top, float width,
+                   bool horizontal, int crossAlign) {
+  Frame f(builder);
+  auto *node = static_cast<unsigned char *>(f.node(horizontal ? 0x195850 : 0x1a5660, id, 0));
+  if (!node) return false;
+  if (horizontal && !read<void *>(node,0x28)) {
+    node[0x108] = 1;
+    node[0x34] |= 4;
+  }
+  reinterpret_cast<void *(__fastcall *)(void *)>(g_base + 0x2f5d90)(node);
+  const Points r{right}, t{top}, w{width};
+  game<Property>(0x300840)(node, &r);
+  game<Property>(0x300b10)(node, &t);
+  game<Property>(0x18dd40)(node, &w);
+  const uint8_t align = crossAlign ? 1 : 0;
+  game<Property>(0x2f7970)(node, &align);
+  return true;
+}
+bool BeginScroll(void *builder, const char *id, float height) {
+  Frame f(builder);
+  auto *node = f.node(0x2df8b0, id, 0x7a33a0);
+  if (!node) return false;
+  uint8_t justify = 1, crossAlign = 1, clip = 1;
+  game<Property>(0x2f77b0)(node, &justify);
+  game<Property>(0x2f7970)(node, &crossAlign);
+  const Points bar{12.0f, 1};
+  game<Property>(0x2cdfa0)(node, &bar);
+  const uint64_t constraints[2] = {0x100000000ULL, 0};
+  game<Property>(0x2cdaa0)(node, constraints);
+  const Points w{100.0f, 8}, h{height, 1};
+  game<Property>(0x18dd40)(node, &w);
+  game<Property>(0x18e020)(node, &h);
+  game<Property>(0x2faa70)(node, &clip);
+  const Points pl{4.0f, 1}, pr{4.0f, 1}, pt{2.0f, 1}, pb{4.0f, 1};
+  game<Property>(0x47c2c0)(node, &pl);
+  game<Property>(0x364560)(node, &pr);
+  game<Property>(0x364840)(node, &pt);
+  game<Property>(0x47b070)(node, &pb);
+  return true;
+}
+void EndStack(void *builder, const char *id) { Frame(builder).endContainer(id); }
+bool Button(void *builder, const char *id, const char *label, uintptr_t icon, float width, bool enabled) {
+  Frame f(builder);
+  Scope outer{};
+  f.scope(outer,id);
+  const bool pressed = f.buttonRow("StarControl", label, icon, width, enabled);
+  game<void(void *)>(0x190950)(&outer);
+  return pressed;
+}
+namespace {
+struct alignas(16) Color { float r, g, b, a; };
+void absoluteBox(void *node, float right, float top, float width, float height) {
+  game<void *(void *)>(0x2f5d90)(node);
+  const Points r{right}, t{top}, w{width}, h{height};
+  game<Property>(0x300840)(node, &r);
+  game<Property>(0x300b10)(node, &t);
+  game<Property>(0x18dd40)(node, &w);
+  game<Property>(0x18e020)(node, &h);
+}
+void starIcon(Frame &f, uintptr_t icon, float right, float top, float size) {
+  // FillGraphic is a 96-byte value. Use the game's initializer for UVs,
+  // sampling and tint, then populate its 24-byte texture descriptor.
+  alignas(16) unsigned char graphic[0x60]{};
+  game<void *(void *)>(0x2f51f0)(graphic);
+  game<void *(void *, void *)>(0x1575b10)(reinterpret_cast<void *>(g_base + icon), graphic + 8);
+  if (auto *node = f.node(0x195850, "StarGlyph", 0)) {
+    absoluteBox(node, right, top, size, size);
+    game<Property>(0x18f2f0)(node, graphic);
+    f.endContainer("StarGlyphEnd");
+  }
+}
+} // namespace
+
+bool FriendButton(void *builder, const char *id, const char *label, uintptr_t icon,
+                  float width, bool selected) {
+  // Use the native button + Bg parts directly. BuildSettingRow forces a
+  // 100pt minimum width, Grow=1 and a centered icon/text group.
+  Frame f(builder);
+  Scope outer{};
+  f.scope(outer, id);
+  const bool tab = !label;
+  constexpr float height = FriendRowPitch - 4;
+  bool clicked = false;
+  if (auto *button = f.node(0x1db930, "StarButton", 0x79f4d0)) {
+    const Points w{width}, h{height}, mt{tab ? 0.f : 4.f}, zero{0};
+    // Keep the outer hit box at the same height as its fixed-size surface.
+    // Grow alone only fixes sparse lists; Shrink compresses crowded lists.
+    const float fixed = 0;
+    game<Property>(0x4f31c0)(button, &fixed); // Grow
+    game<Property>(0x2fc060)(button, &fixed); // Shrink
+    game<Property>(0x18dd40)(button, &w);
+    game<Property>(0x18e020)(button, &h);
+    game<Property>(0x2a5bc0)(button, &mt);
+    game<Property>(0x2a5900)(button, &zero);
+    clicked = game<bool(void *, void *)>(0x753cb0)(builder, nullptr);
+    Styles styles;
+    void *base = tab ? nullptr : game<void *(bool)>(0x79f650)(true);
+    // The settings button's Bg animation assumes a skinned capsule. On a
+    // flat tab it can turn the entire button white when the pointer leaves.
+    if (auto *bg = f.nodeWithBase(0x195850, "StarSurface", base, styles, tab ? nullptr : "Bg")) {
+      const Points padding[4]{};
+      game<Property>(0x18ea30)(bg, padding);
+      game<Property>(0x18dd40)(bg, &w);
+      game<Property>(0x18e020)(bg, &h);
+      if (tab) {
+        const Color tint{1, 1, 0.95f, selected ? 0.13f : 0.f};
+        game<Property>(0x18f860)(bg, &tint);
+        if (selected) {
+          if (auto *bar = f.node(0x195850, "StarUnderline", 0)) {
+            absoluteBox(bar, 0, height - 2, width, 2);
+            const Color line{1, 0.96f, 0.8f, 1};
+            game<Property>(0x18f860)(bar, &line);
+            f.endContainer("StarUnderlineEnd");
+          }
+        }
+        starIcon(f, icon, (width - 28) / 2, (height - 28) / 2, 28);
+      } else {
+        // Same Outline widget as the settings button: force it for the
+        // displayed friend; otherwise retain the game's hover/focus feedback.
+        Scope outline{};
+        f.scope(outline, "StarFocus");
+        const Color ivory{1, 0.97f, 0.84f, 1};
+        const uint32_t radius[3]{}; // absent: use capsule radius
+        game<void(Scope *, bool, const Color *, int, const uint32_t *)>(0x7aad80)(
+            &outline, selected, &ivory, 0, radius);
+        if(icon)starIcon(f, icon, width - 40, (height - 26) / 2, 26);
+        if (auto *name = f.node(0x2f02a0, "StarName", 0x304e60)) {
+          const Text text(label);
+          const uint8_t left = 0;
+          const Points font{16};
+          absoluteBox(name, 14, 11, width - 64, 24);
+          game<Property>(0x1d9860)(name, &text);
+          game<Property>(0x1d9b90)(name, &font);
+          game<Property>(0x2fc300)(name, &left);
+          game<Property>(0x1d9a10)(name, &ivory);
+        }
+      }
+      f.endContainer("StarSurfaceEnd");
+    }
+    f.endContainer("StarButtonEnd");
+  }
+  game<void(void *)>(0x190950)(&outer);
+  return clicked;
+}
+RowPress FriendRow(void *builder,const char *id,const char *name,float width,bool selected,
+                   int index,uint8_t flags){
+  Frame f(builder);
+  Scope row{};
+  f.scope(row,id);
+  RowPress press=RowPress::None;
+  if(auto *cell=f.node(0x1a5660,"FriendCell",0)){
+    const Points w{width},h{FriendRowPitch};
+    const float fixed=0;
+    game<Property>(0x18dd40)(cell,&w);
+    game<Property>(0x18e020)(cell,&h);
+    game<Property>(0x4f31c0)(cell,&fixed);
+    game<Property>(0x2fa220)(cell,&fixed);
+    // Two siblings rather than a button inside a button. The star must not
+    // consume a click on the nickname or inherit the nickname's action.
+    const bool namePressed=FriendButton(builder,"FriendLabel",name,0,width,selected);
+    Scope star{};
+    f.scope(star,"FriendConstellationStar");
+    // Star widget from UiConstellationMenu (5801a6), without edit/drag mode.
+    using Star=void *(Scope *,bool,bool,int,Points,uint8_t,bool,bool);
+    auto *glyph=game<Star>(0x57ea50)(&star,false,false,index,Points{36},flags,false,true);
+    if(glyph){
+      absoluteBox(glyph,width-45,9,36,36);
+      if(!namePressed && game<bool(void *,void *)>(0x753cb0)(builder,nullptr))press=RowPress::Star;
+    }
+    if(namePressed)press=RowPress::Name;
+    f.endContainer("FriendCellEnd");
+  }
+  game<void(void *)>(0x190950)(&row);
+  return press;
+}
+bool EmoteTab(void *builder, const char *id, uintptr_t icon, float width, bool selected) {
+  // Same widget and selected-state binding as EmoteMenu's tab callback
+  // (52d7a0). Let Tgui own the highlight, icon tint and focus animation.
+  Frame f(builder);
+  alignas(16) unsigned char texture[24]{};
+  game<void *(void *,void *)>(0x1575b10)(reinterpret_cast<void *>(g_base+icon),texture);
+  Scope slot{};
+  f.scope(slot,id);
+  using Tab = void *(Scope *,bool,const void *,const void *,void *,bool,float,bool);
+  auto *node=game<Tab>(0x469110)(&slot,selected,texture,texture,nullptr,false,0.f,false);
+  if (!node) return false;
+  const Points w{width}, h{width}, margins[4]{};
+  game<Property>(0x18dd40)(node,&w);
+  game<Property>(0x18e020)(node,&h);
+  game<Property>(0x2dd470)(node,margins);
+  return game<bool(void *,void *)>(0x753cb0)(builder,nullptr);
+}
+void TabStrip(void *builder, float width) {
+  Frame f(builder);
+  if (auto *rule=f.node(0x195850,"StarTabRule",0)) {
+    absoluteBox(rule,0,49,width,1);
+    const Color line{1,1,1,0.18f};
+    game<Property>(0x18f860)(rule,&line);
+    f.endContainer("StarTabRuleEnd");
+  }
+  // EmoteMenu's paired previous/next hints (46afed). The widget looks up
+  // bindings 4/3, draws their keycaps and consumes the scope. Leave X clear.
+  if(auto *strip=f.node(0x195850,"StarTabHints",0)){
+    absoluteBox(strip,44,4,width-44,46);
+    Scope hints{};
+    f.scope(hints,"StarPageKeys");
+    struct OptionalSize { Points value; uint8_t present; };
+    const OptionalSize slot{{44},1};
+    game<void *(Scope *,Points,int,const OptionalSize *)>(0x4695c0)(&hints,Points{46},0,&slot);
+    f.endContainer("StarTabHintsEnd");
+  }
+}
+
+bool PermanentButton(void *builder, float shiftLeft) {
+  Frame f(builder);
+  // Move the viewport wrapper so the native button, keycap and hit box
+  // stay together. Keep the original viewport height and bottom margin.
+  auto *viewport=f.node(0x195850,"StarSwitchViewport",0);
+  if(!viewport)return false;
+  game<void *(void *)>(0x2f5d90)(viewport);
+  game<void *(void *)>(0x18ee90)(viewport);
+  const Points vw{100,4},vh{100,5},right{shiftLeft};
+  game<Property>(0x300840)(viewport,&right);
+  game<Property>(0x18dd40)(viewport,&vw);
+  game<Property>(0x18e020)(viewport,&vh);
+  bool clicked=false;
+  if(auto *center=f.node(0x195850,"StarSwitchCenter",0)){
+    const Points full{100,8};
+    game<Property>(0x18dd40)(center,&full);
+    game<Property>(0x18e020)(center,&full);
+    game<void *(void *)>(0x18ee90)(center);
+    alignas(16) unsigned char texture[24]{};
+    game<void *(void *,void *)>(0x1575b10)(reinterpret_cast<void *>(g_base+0x2696288),texture);
+    Scope slot{};
+    f.scope(slot,"StarPermanentDown");
+    using Arrow=void *(Scope *,bool,const void *,float,uint8_t,int);
+    if(auto *arrow=game<Arrow>(0x585e20)(&slot,false,texture,1.4f,3,0xd)){
+      const uint8_t trigger=6;
+      const Points bottom{10};
+      game<Property>(0x300de0)(arrow,&trigger);
+      game<Property>(0x364df0)(arrow,&bottom);
+      clicked=game<bool(void *,void *)>(0x753cb0)(builder,nullptr);
+    }
+    f.endContainer("StarSwitchCenterEnd");
+  }
+  f.endContainer("StarSwitchViewportEnd");
+  return clicked;
+}
+
+static bool FriendActionButton(void *builder,const char *id,const char *label,uintptr_t icon,bool enabled) {
+  // f918b0 builds this same view from one native action row, then invokes
+  // f93b40 (行/图标/文字样式). We pass the prompt only; no cost amount or
+  // native action callback. Keep the native outer scope balance.
+  struct alignas(16) ActionIcon {
+    unsigned char texture[0x18]{};
+    float scale=1.15f;
+    float rotation=0.f;
+  } graphic;
+  struct alignas(16) ActionView {
+    const Text *caption;       // +0x00
+    const ActionIcon *icon;    // +0x08
+    uint8_t enabled;           // +0x10
+    uint8_t badge;             // +0x11
+    uint8_t variant;           // +0x12
+    uint8_t showLabel;         // +0x13
+    uint8_t padding[0x3c];     // +0x14..+0x4f
+    void *extra;               // +0x50
+  };
+  static_assert(offsetof(ActionView,extra)==0x50 && offsetof(ActionIcon,scale)==0x18);
+  Frame f(builder);
+  Scope slot{};
+  f.scope(slot,id);
+  const Text caption(label);
+  game<void *(void *,void *)>(0x1575b10)(reinterpret_cast<void *>(g_base+icon),graphic.texture);
+  const ActionView view{&caption,&graphic,uint8_t(enabled),0,0,0,{},nullptr};
+  game<void *(void *,const ActionView *)>(0xf93b40)(builder,&view);
+  const bool clicked=enabled && game<bool(void *,void *)>(0x753cb0)(builder,nullptr);
+  game<void(void *)>(0x190950)(&slot);
+  return clicked;
+}
+
+namespace {
+struct ExtraAction {
+  void *builder;
+  const char *label;
+  uintptr_t icon;
+  bool enabled, clicked=false;
+};
+thread_local ExtraAction *firstAction=nullptr;
+}
+
+void BeforeFriendAction(void *builder){
+  auto *action=firstAction;
+  if(!action || action->builder!=builder)return;
+  firstAction=nullptr;
+  action->clicked=FriendActionButton(builder,"StarQuickAction",action->label,action->icon,action->enabled);
+}
+
+bool FriendActions(void *builder,void *content,const char *id,float right,float width,
+                   const char *label,uintptr_t icon,bool enabled) {
+  ExtraAction action{builder,label,icon,enabled};
+  // The callback is borrowed from this frame's layout arguments. It produces
+  // the native name/pencil, contextual buttons, management menu and date.
+  // Keep its hit targets scoped to this friend across rapid switches.
+  Frame f(builder);
+  Scope outer{};
+  f.scope(outer,id);
+  if(BeginAbsStack(builder,"StarFriendTools",right,18,width)){
+    if(BeginScroll(builder,"StarFriendToolsScroll",582)){
+      if(auto *column=f.node(0x1a5660,"StarFriendToolsContent",0)){
+        const Points full{100,8};
+        const float noShrink=0;
+        game<Property>(0x18dd40)(column,&full);
+        game<Property>(0x2fa220)(column,&noShrink);
+        // The original builds the name first, then calls the row dispatcher
+        // for Join. Insert once, inside that same native column and scroll.
+        auto *previous=firstAction;
+        firstAction=&action;
+        game<void(void *,void *)>(0x5c5720)(content,builder);
+        firstAction=previous;
+        f.endContainer("StarFriendToolsContentEnd");
+      }
+      f.endContainer("StarFriendToolsScrollEnd");
+    }
+    f.endContainer("StarFriendToolsEnd");
+  }
+  game<void(void *)>(0x190950)(&outer);
+  return action.clicked;
+}
+
+bool SearchField(void *builder,const char *hint,uintptr_t icon,float width,std::string &query){
+  Frame f(builder);
+  Scope field{};
+  f.scope(field,"StarNativeSearch");
+  const Text prompt(hint);
+  // TextEdit positions the complete pen badge in its native icon slot.
+  alignas(16) unsigned char texture[24]{};
+  game<void *(void *,void *)>(0x1575b10)(reinterpret_cast<void *>(g_base+icon),texture);
+  // Native TextEdit owns focus, caret, composition and its backing string.
+  // Just like the nickname field, the widget consumes its input scope.
+  using Edit = void *(Scope *,uint32_t,uint32_t,void *,const Text *,const Text *,bool,bool,const void *);
+  void *box=game<Edit>(0x7b3160)(&field,256,64,nullptr,&prompt,&prompt,false,false,texture);
+  if(!box)return false;
+  const Points w{width},h{46},mt{4},mb{0};
+  game<Property>(0x18dd40)(box,&w);
+  game<Property>(0x18e020)(box,&h);
+  game<Property>(0x2a5bc0)(box,&mt);
+  game<Property>(0x2a5900)(box,&mb);
+  const bool editing=!game<bool(void *,void *)>(0x755cf0)(builder,nullptr);
+  const auto *value=game<const char *(void *,void *)>(0x755a80)(builder,nullptr);
+  if(value){
+    const auto len=read<size_t>(value,0x10), cap=read<size_t>(value,0x18);
+    if(len<=cap && len<=256){
+      const char *data=cap<16?value:read<const char *>(value,0);
+      if(data && (!len || MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,data,int(len),nullptr,0)))
+        query.assign(data,len);
+    }
+  }
+  return editing;
+}
+void Caption(void *builder, const char *id, const char *label) {
+  Frame f(builder);
+  if (auto node=f.node(0x2f02a0,id,0x304e60)) {
+    const Text text(label);
+    game<Property>(0x1d9860)(node,&text);
+  }
+}
 
 Result BuildPage(void *menu, bool firstFrame) {
   const int page = g_nativeModSubPage;
@@ -280,6 +703,13 @@ Result BuildPage(void *menu, bool firstFrame) {
       g_opts.alwaysShowAllButtons = allButtons;
       SaveOptions();
       ToolkitLog("SkyToolkitSettings: alwaysShowAllButtons=%d", allButtons);
+    }
+    const bool stars = f.toggle("ToolkitBetterFriendConstellation",
+                                english ? "Better Friend Constellation" : "更好的好友星盘",
+                                g_opts.betterFriendConstellation);
+    if (stars != g_opts.betterFriendConstellation) {
+      g_opts.betterFriendConstellation = stars;
+      SaveOptions();
     }
     const bool carryLeg = f.toggle("ToolkitAllowCarryLegStretch",
                                    english ? "Carry Step (Test Only: Twitching)" : "背背/公主抱时允许拉腿（仅测试，会抽搐）",
